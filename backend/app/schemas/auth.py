@@ -96,3 +96,33 @@ class CurrentUserResponse(BaseModel):
     is_active: bool
     is_verified: bool
     created_at: datetime
+
+
+class UserProfileResponse(BaseModel):
+    """Safe public response for user profile management."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    full_name: str
+    email: str
+    is_active: bool
+    is_verified: bool
+    created_at: datetime
+
+
+class UserProfileUpdate(BaseModel):
+    """Request payload for updating the authenticated user's profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=1, max_length=150)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, value: str) -> str:
+        """Trim and require a non-empty profile name."""
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Full name must not be blank")
+        return normalized

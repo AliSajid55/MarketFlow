@@ -14,6 +14,8 @@ from app.schemas.auth import (
     CurrentUserResponse,
     TokenResponse,
     UserLoginRequest,
+    UserProfileResponse,
+    UserProfileUpdate,
     UserRegistrationRequest,
     UserRegistrationResponse,
 )
@@ -21,14 +23,18 @@ from app.services.auth_service import (
     AuthenticationUnavailableError,
     DuplicateEmailError,
     InvalidCredentialsError,
+    ProfileUnavailableError,
     UserRegistrationError,
     authenticate_user,
     create_login_token,
+    get_profile,
     get_user_by_id,
     register_user,
+    update_profile,
 )
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+users_router = APIRouter(prefix="/users", tags=["users"])
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -142,3 +148,60 @@ def read_current_user(
 ) -> CurrentUserResponse:
     """Return the authenticated user's safe public information."""
     return current_user
+
+
+@users_router.get("/me", response_model=UserProfileResponse)
+def read_user_profile(
+    current_user: CurrentUserResponse = Depends(get_current_user),
+    db: Session | None = Depends(get_db),
+) -> UserProfileResponse:
+    """Return the authenticated user's profile."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Profile unavailable",
+        )
+
+    try:
+        user = get_profile(db, str(current_user.id))
+    except InvalidCredentialsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication failed",
+        ) from exc
+    except (ProfileUnavailableError, AuthenticationUnavailableError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Profile unavailable",
+        ) from exc
+
+    return UserProfileResponse.model_validate(user)
+
+
+@users_router.patch("/me", response_model=UserProfileResponse)
+def update_user_profile(
+    payload: UserProfileUpdate,
+    current_user: CurrentUserResponse = Depends(get_current_user),
+    db: Session | None = Depends(get_db),
+) -> UserProfileResponse:
+    """Update the authenticated user's full name."""
+    if db is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Profile unavailable",
+        )
+
+    try:
+        user = update_profile(db, str(current_user.id), payload.full_name)
+    except InvalidCredentialsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication failed",
+        ) from exc
+    except (ProfileUnavailableError, AuthenticationUnavailableError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Profile unavailable",
+        ) from exc
+
+    return UserProfileResponse.model_validate(user)

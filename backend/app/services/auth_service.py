@@ -29,6 +29,10 @@ class AuthenticationUnavailableError(RuntimeError):
     """Raised when authentication cannot access the database safely."""
 
 
+class ProfileUnavailableError(RuntimeError):
+    """Raised when profile data cannot be retrieved or updated safely."""
+
+
 def register_user(db: Session, full_name: str, email: str, password: str) -> User:
     """Create a user account with a normalized email and Argon2 password hash."""
     normalized_email = email.strip().lower()
@@ -110,3 +114,29 @@ def get_user_by_id(db: Session, user_id: str) -> User:
         raise InvalidCredentialsError("User is unavailable")
 
     return user
+
+
+def get_profile(db: Session, user_id: str) -> User:
+    """Retrieve the authenticated user's active profile."""
+    try:
+        return get_user_by_id(db, user_id)
+    except InvalidCredentialsError:
+        raise
+    except AuthenticationUnavailableError as exc:
+        raise ProfileUnavailableError("Profile unavailable") from exc
+
+
+def update_profile(db: Session, user_id: str, full_name: str) -> User:
+    """Update only the authenticated user's full name."""
+    user = get_profile(db, user_id)
+
+    try:
+        user.full_name = full_name.strip()
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return user
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Profile update failed: exception=%s", type(exc).__name__)
+        raise ProfileUnavailableError("Profile update failed") from exc
